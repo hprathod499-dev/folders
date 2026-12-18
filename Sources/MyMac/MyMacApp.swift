@@ -45,16 +45,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handleReveal(_:withReplyEvent:)),
             forEventClass: AEEventClass(kAEMiscStandards), andEventID: AEEventID(kAEMakeObjectsVisible))
-        // Anything else (more specific handlers, like AppKit's own open/quit, still win).
-        NSAppleEventManager.shared().setEventHandler(
-            self, andSelector: #selector(handleAnyEvent(_:withReplyEvent:)),
-            forEventClass: AEEventClass(typeWildCard), andEventID: AEEventID(typeWildCard))
     }
 
     /// Folders sent by macOS (e.g. opened from another app or Terminal) open in Folders;
     /// a file opens its folder with the file selected.
     func application(_ sender: NSApplication, open urls: [URL]) {
-        EventLog.write("open \(urls.map(\.path))")
         MainActor.assumeIsolated {
             Self.show(urls.map { FileBrowser.isFolder($0) ? ($0, []) : ($0.deletingLastPathComponent(), [$0]) })
         }
@@ -63,21 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Reveal: opens the folder each file is in, with the files selected (like Finder).
     @objc func handleReveal(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
         let urls = Self.fileURLs(in: event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject)))
-        let sender = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))
-        EventLog.write("reveal \(urls.map(\.path)) from pid \(sender?.int32Value ?? 0) raw=\(event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.description.prefix(300) ?? "nil")")
         MainActor.assumeIsolated {
             guard !urls.isEmpty else { WindowActions.show(); return }
             Self.show(urls.map { ($0.deletingLastPathComponent(), [$0]) })
         }
-    }
-
-    /// Every Apple event Folders doesn't otherwise handle is logged, to see what other apps send.
-    @objc func handleAnyEvent(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
-        EventLog.write("event \(Self.fourCC(event.eventClass))/\(Self.fourCC(event.eventID)) \(event.description.prefix(400))")
-    }
-
-    static func fourCC(_ code: UInt32) -> String {
-        String(bytes: [24, 16, 8, 0].map { UInt8((code >> $0) & 0xFF) }, encoding: .macOSRoman) ?? "\(code)"
     }
 
     /// File URLs from an Apple event's list (URLs, aliases or paths).
